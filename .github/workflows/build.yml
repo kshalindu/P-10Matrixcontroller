@@ -23,8 +23,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      # GitHub-hosted Ubuntu runners already include the Android SDK.
+      # Avoid installing the obsolete SDK "tools" package via setup-android.
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
