@@ -134,7 +134,7 @@ public class MainActivity extends Activity {
         info.setOrientation(LinearLayout.VERTICAL);
         info.setPadding(dp(18), dp(14), dp(18), dp(14));
         info.setBackground(shape(PANEL, 0xFF6C2A9B, 16));
-        String[] rows = {"Wi-Fi Name       ESP32", "ESP32 IP          192.168.4.1"};
+        String[] rows = {"Wi-Fi Name       ESP32"};
         for (String row : rows) {
             TextView line = text(row, 14, Color.WHITE, false);
             line.setPadding(0, dp(4), 0, dp(4));
@@ -251,7 +251,7 @@ public class MainActivity extends Activity {
         if (espConnected) {
             connectionTitle.setText("Connected!");
             connectionTitle.setTextColor(CYAN);
-            status.setText("ESP32  •  192.168.4.1");
+            status.setText("Connected to ESP32");
             connectButton.setVisibility(View.GONE);
             progress.setVisibility(View.GONE);
             startButton.setVisibility(View.VISIBLE);
@@ -287,7 +287,7 @@ public class MainActivity extends Activity {
 
     private void connectToEsp() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            status.setText("Select ESP32 in Wi-Fi settings. Password: esp32pass. Return here when connected.");
+            status.setText("Select the ESP32 network in Wi-Fi settings, then return here.");
             startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
             return;
         }
