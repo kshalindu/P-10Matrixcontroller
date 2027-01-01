@@ -29,6 +29,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -45,6 +46,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private WebView webView;
     private LinearLayout homeScreen, mainArea, bottomBar;
+    private ImageView wifiIcon;
     private TextView status, connectionTitle, connectionDetail;
     private Button connectButton, startButton;
     private ProgressBar progress;
@@ -113,8 +115,10 @@ public class MainActivity extends Activity {
         brand.addView(brandText);
         homeScreen.addView(brand, new LinearLayout.LayoutParams(-1, dp(88)));
 
-        TextView wifiIcon = text("◉", 76, PURPLE, true);
-        wifiIcon.setGravity(Gravity.CENTER);
+        wifiIcon = new ImageView(this);
+        wifiIcon.setImageResource(R.drawable.ic_wifi_off);
+        wifiIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        wifiIcon.setPadding(0, dp(10), 0, dp(10));
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(-1, dp(145));
         iconLp.topMargin = dp(20);
         homeScreen.addView(wifiIcon, iconLp);
@@ -249,6 +253,8 @@ public class MainActivity extends Activity {
         if (webView.getParent() != null) ((LinearLayout) webView.getParent()).removeView(webView);
         homeScreen.setVisibility(View.VISIBLE);
         if (espConnected) {
+            wifiIcon.setImageResource(R.drawable.ic_wifi_connected);
+            wifiIcon.setContentDescription("Connected");
             connectionTitle.setText("Connected!");
             connectionTitle.setTextColor(CYAN);
             status.setText("Connected to ESP32");
@@ -256,6 +262,8 @@ public class MainActivity extends Activity {
             progress.setVisibility(View.GONE);
             startButton.setVisibility(View.VISIBLE);
         } else {
+            wifiIcon.setImageResource(R.drawable.ic_wifi_off);
+            wifiIcon.setContentDescription("Not connected");
             connectionTitle.setText("Not Connected");
             connectionTitle.setTextColor(Color.WHITE);
             status.setText("Please connect to the ESP32 Wi-Fi\nto use your matrix controller.");
@@ -280,7 +288,7 @@ public class MainActivity extends Activity {
     private void showAbout() {
         new AlertDialog.Builder(this)
                 .setTitle("P10 Matrix Controller")
-                .setMessage("Control your P10 LED matrix through your ESP32 Wi-Fi connection.\n\nESP32 address: 192.168.4.1")
+                .setMessage("Control your P10 LED matrix through your ESP32 Wi-Fi connection.")
                 .setPositiveButton("OK", null)
                 .show();
     }
