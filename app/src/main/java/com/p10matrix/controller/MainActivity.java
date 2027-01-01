@@ -2,15 +2,19 @@ package com.p10matrix.controller;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
-import android.net.wifi.WifiNetworkSpecifier;
 import android.net.Uri;
+import android.net.wifi.WifiNetworkSpecifier;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -40,60 +44,133 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST = 1001;
     private ValueCallback<Uri[]> filePathCallback;
     private WebView webView;
-    private TextView status;
-    private Button connectButton;
+    private LinearLayout homeScreen, mainArea, bottomBar;
+    private TextView status, connectionTitle, connectionDetail;
+    private Button connectButton, startButton;
     private ProgressBar progress;
-    private LinearLayout controls;
+    private boolean espConnected = false;
+    private boolean controllerOpen = false;
+
+    private final int BG = Color.rgb(5, 5, 16);
+    private final int PANEL = Color.rgb(13, 10, 29);
+    private final int PURPLE = Color.rgb(190, 45, 255);
+    private final int CYAN = Color.rgb(0, 215, 255);
+    private final int MUTED = Color.rgb(180, 176, 205);
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
         connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         buildScreen();
-        showConnectScreen("Connect to your ESP32 hotspot to open the controller.");
+        showHome();
+    }
+
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private GradientDrawable shape(int color, int stroke, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        if (stroke != 0) d.setStroke(dp(1), stroke);
+        return d;
+    }
+
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
     }
 
     private void buildScreen() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF0B1018);
+        root.setBackgroundColor(BG);
 
-        controls = new LinearLayout(this);
-        controls.setOrientation(LinearLayout.VERTICAL);
-        controls.setGravity(Gravity.CENTER);
-        controls.setPadding(24, 18, 24, 12);
+        mainArea = new LinearLayout(this);
+        mainArea.setOrientation(LinearLayout.VERTICAL);
+        root.addView(mainArea, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        TextView title = new TextView(this);
-        title.setText("P10 MATRIX CONTROLLER");
-        title.setTextColor(0xFFFFFFFF);
-        title.setTextSize(20);
-        title.setGravity(Gravity.CENTER);
-        title.setLetterSpacing(0.06f);
-        controls.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        homeScreen = new LinearLayout(this);
+        homeScreen.setOrientation(LinearLayout.VERTICAL);
+        homeScreen.setGravity(Gravity.CENTER_HORIZONTAL);
+        homeScreen.setPadding(dp(25), dp(24), dp(25), dp(18));
 
-        status = new TextView(this);
-        status.setTextColor(0xFFB7C3D2);
-        status.setTextSize(14);
+        LinearLayout brand = new LinearLayout(this);
+        brand.setGravity(Gravity.CENTER);
+        TextView matrix = text("▦", 38, CYAN, true);
+        matrix.setPadding(0, 0, dp(12), 0);
+        brand.addView(matrix);
+        TextView brandText = text("P10\nMatrix Controller", 22, Color.WHITE, true);
+        brandText.setLineSpacing(dp(1), 1f);
+        brand.addView(brandText);
+        homeScreen.addView(brand, new LinearLayout.LayoutParams(-1, dp(88)));
+
+        TextView wifiIcon = text("◉", 76, PURPLE, true);
+        wifiIcon.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(-1, dp(145));
+        iconLp.topMargin = dp(20);
+        homeScreen.addView(wifiIcon, iconLp);
+
+        connectionTitle = text("Not Connected", 23, Color.WHITE, true);
+        connectionTitle.setGravity(Gravity.CENTER);
+        homeScreen.addView(connectionTitle, new LinearLayout.LayoutParams(-1, -2));
+
+        status = text("Please connect to the ESP32 Wi-Fi\nto use your matrix controller.", 14, MUTED, false);
         status.setGravity(Gravity.CENTER);
-        status.setPadding(0, 14, 0, 14);
-        controls.addView(status, new LinearLayout.LayoutParams(-1, -2));
+        status.setLineSpacing(dp(4), 1f);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(-1, -2);
+        statusLp.topMargin = dp(12);
+        homeScreen.addView(status, statusLp);
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setPadding(dp(18), dp(14), dp(18), dp(14));
+        info.setBackground(shape(PANEL, 0xFF6C2A9B, 16));
+        String[] rows = {"Wi-Fi Name       ESP32", "ESP32 IP          192.168.4.1"};
+        for (String row : rows) {
+            TextView line = text(row, 14, Color.WHITE, false);
+            line.setPadding(0, dp(4), 0, dp(4));
+            info.addView(line);
+        }
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(-1, -2);
+        infoLp.topMargin = dp(24);
+        homeScreen.addView(info, infoLp);
 
         progress = new ProgressBar(this);
         progress.setVisibility(View.GONE);
-        controls.addView(progress);
+        LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(-2, dp(38));
+        progressLp.topMargin = dp(14);
+        homeScreen.addView(progress, progressLp);
 
         connectButton = new Button(this);
-        connectButton.setText("CONNECT TO ESP32");
+        connectButton.setText("⌁  CONNECT TO ESP32");
+        connectButton.setTextColor(Color.WHITE);
+        connectButton.setTextSize(15);
+        connectButton.setAllCaps(false);
+        connectButton.setBackground(shape(0xFF17102D, PURPLE, 28));
         connectButton.setOnClickListener(v -> connectToEsp());
-        controls.addView(connectButton, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams connectLp = new LinearLayout.LayoutParams(-1, dp(58));
+        connectLp.topMargin = dp(20);
+        homeScreen.addView(connectButton, connectLp);
 
-        Button retry = new Button(this);
-        retry.setText("OPEN CONTROLLER / RETRY");
-        retry.setOnClickListener(v -> loadController());
-        controls.addView(retry, new LinearLayout.LayoutParams(-1, -2));
-
-        root.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+        startButton = new Button(this);
+        startButton.setText("▶   Start");
+        startButton.setTextColor(Color.WHITE);
+        startButton.setTextSize(17);
+        startButton.setAllCaps(false);
+        startButton.setBackground(shape(0xFF10152C, CYAN, 28));
+        startButton.setOnClickListener(v -> loadController());
+        LinearLayout.LayoutParams startLp = new LinearLayout.LayoutParams(-1, dp(58));
+        startLp.topMargin = dp(24);
+        homeScreen.addView(startButton, startLp);
 
         webView = new WebView(this);
         webView.setVisibility(View.GONE);
@@ -105,20 +182,17 @@ public class MainActivity extends Activity {
         ws.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         ws.setCacheMode(WebSettings.LOAD_DEFAULT);
         webView.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> filePathCallback,
-                    FileChooserParams fileChooserParams) {
-                if (MainActivity.this.filePathCallback != null) {
-                    MainActivity.this.filePathCallback.onReceiveValue(null);
-                }
-                MainActivity.this.filePathCallback = filePathCallback;
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                    FileChooserParams params) {
+                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                filePathCallback = callback;
                 try {
-                    Intent intent = fileChooserParams.createIntent();
+                    Intent intent = params.createIntent();
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
                     startActivityForResult(intent, FILE_CHOOSER_REQUEST);
                     return true;
                 } catch (Exception e) {
-                    MainActivity.this.filePathCallback = null;
+                    filePathCallback = null;
                     Toast.makeText(MainActivity.this, "Unable to open file picker", Toast.LENGTH_LONG).show();
                     return false;
                 }
@@ -127,41 +201,93 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String url = request.getUrl().toString();
-                return !url.startsWith("http://192.168.4.1") &&
-                       !url.startsWith("https://192.168.4.1");
-            }
-            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                controls.setVisibility(View.GONE);
-                webView.setVisibility(View.VISIBLE);
-            }
-            @Override public void onPageFinished(WebView view, String url) {
-                progress.setVisibility(View.GONE);
-                connectButton.setText("RECONNECT TO ESP32");
+                return !url.startsWith("http://192.168.4.1") && !url.startsWith("https://192.168.4.1");
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request,
                     android.webkit.WebResourceError error) {
-                if (request.isForMainFrame()) {
+                if (request.isForMainFrame()) runOnUiThread(() -> {
+                    controllerOpen = false;
                     webView.setVisibility(View.GONE);
-                    controls.setVisibility(View.VISIBLE);
-                    progress.setVisibility(View.GONE);
-                    status.setText("Can't reach 192.168.4.1. Check that the ESP32 hotspot is connected.");
-                }
+                    homeScreen.setVisibility(View.VISIBLE);
+                    startButton.setVisibility(espConnected ? View.VISIBLE : View.GONE);
+                    status.setText("Couldn't load the ESP32 page. Check the connection and tap Start again.");
+                });
             }
         });
-        root.addView(webView, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        bottomBar = new LinearLayout(this);
+        bottomBar.setGravity(Gravity.CENTER);
+        bottomBar.setBackground(shape(0xFF0C091A, 0xFF64218D, 22));
+        bottomBar.setPadding(dp(8), dp(8), dp(8), dp(8));
+        addNavItem("⌂", "Home", () -> showHome());
+        addNavItem("⟳", "Refresh", () -> refreshController());
+        addNavItem("ⓘ", "About", () -> showAbout());
+
+        root.addView(bottomBar, new LinearLayout.LayoutParams(-1, dp(76)));
         setContentView(root);
     }
 
-    private void showConnectScreen(String message) {
-        controls.setVisibility(View.VISIBLE);
-        webView.setVisibility(View.GONE);
-        status.setText(message + "\n\nWi-Fi: " + ESP_SSID);
-        connectButton.setText("CONNECT TO ESP32");
+    private void addNavItem(String symbol, String label, Runnable action) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        TextView icon = text(symbol, 25, PURPLE, true);
+        icon.setGravity(Gravity.CENTER);
+        TextView caption = text(label, 12, Color.WHITE, false);
+        caption.setGravity(Gravity.CENTER);
+        item.addView(icon);
+        item.addView(caption);
+        item.setOnClickListener(v -> action.run());
+        bottomBar.addView(item, new LinearLayout.LayoutParams(0, -1, 1f));
+    }
+
+    private void showHome() {
+        controllerOpen = false;
+        mainArea.removeAllViews();
+        mainArea.addView(homeScreen, new LinearLayout.LayoutParams(-1, -1));
+        homeScreen.setVisibility(View.VISIBLE);
+        if (webView.getParent() != null) ((LinearLayout) webView.getParent()).removeView(webView);
+        homeScreen.setVisibility(View.VISIBLE);
+        if (espConnected) {
+            connectionTitle.setText("Connected!");
+            connectionTitle.setTextColor(CYAN);
+            status.setText("ESP32  •  192.168.4.1");
+            connectButton.setVisibility(View.GONE);
+            progress.setVisibility(View.GONE);
+            startButton.setVisibility(View.VISIBLE);
+        } else {
+            connectionTitle.setText("Not Connected");
+            connectionTitle.setTextColor(Color.WHITE);
+            status.setText("Please connect to the ESP32 Wi-Fi\nto use your matrix controller.");
+            connectButton.setVisibility(View.VISIBLE);
+            progress.setVisibility(View.GONE);
+            startButton.setVisibility(View.GONE);
+        }
+    }
+
+    private void refreshController() {
+        if (!espConnected) {
+            showHome();
+            connectToEsp();
+        } else if (controllerOpen) {
+            webView.reload();
+        } else {
+            showHome();
+            Toast.makeText(this, "ESP32 connection is active", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showAbout() {
+        new AlertDialog.Builder(this)
+                .setTitle("P10 Matrix Controller")
+                .setMessage("Control your P10 LED matrix through your ESP32 Wi-Fi connection.\n\nESP32 address: 192.168.4.1")
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     private void connectToEsp() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            status.setText("Select ESP32 in Wi-Fi settings and connect with password esp32pass, then return here.");
+            status.setText("Select ESP32 in Wi-Fi settings. Password: esp32pass. Return here when connected.");
             startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
             return;
         }
@@ -180,35 +306,37 @@ public class MainActivity extends Activity {
                 try { connectivityManager.unregisterNetworkCallback(networkCallback); } catch (Exception ignored) {}
             }
             WifiNetworkSpecifier specifier = new WifiNetworkSpecifier.Builder()
-                    .setSsid(ESP_SSID)
-                    .setWpa2Passphrase(ESP_PASSWORD)
-                    .build();
+                    .setSsid(ESP_SSID).setWpa2Passphrase(ESP_PASSWORD).build();
             NetworkRequest request = new NetworkRequest.Builder()
                     .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                     .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    .setNetworkSpecifier(specifier)
-                    .build();
-
-            status.setText("Waiting for Android's Wi-Fi approval…");
+                    .setNetworkSpecifier(specifier).build();
+            status.setText("Waiting for Android Wi-Fi approval…");
             progress.setVisibility(View.VISIBLE);
             networkCallback = new ConnectivityManager.NetworkCallback() {
                 @Override public void onAvailable(Network network) {
                     connectivityManager.bindProcessToNetwork(network);
                     runOnUiThread(() -> {
+                        espConnected = true;
                         progress.setVisibility(View.GONE);
-                        status.setText("Connected. Opening controller…");
-                        loadController();
+                        showHome();
                     });
                 }
                 @Override public void onUnavailable() {
                     runOnUiThread(() -> {
+                        espConnected = false;
                         progress.setVisibility(View.GONE);
-                        showConnectScreen("Connection cancelled or ESP32 not found. Try again.");
+                        showHome();
+                        status.setText("Connection cancelled or ESP32 not found. Try again.");
                     });
                 }
                 @Override public void onLost(Network network) {
                     connectivityManager.bindProcessToNetwork(null);
-                    runOnUiThread(() -> showConnectScreen("ESP32 connection lost. Reconnect to continue."));
+                    runOnUiThread(() -> {
+                        espConnected = false;
+                        showHome();
+                        status.setText("ESP32 connection lost. Reconnect to continue.");
+                    });
                 }
             };
             connectivityManager.requestNetwork(request, networkCallback);
@@ -220,46 +348,48 @@ public class MainActivity extends Activity {
     }
 
     private void loadController() {
+        if (!espConnected) {
+            showHome();
+            Toast.makeText(this, "Connect to ESP32 first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        controllerOpen = true;
+        mainArea.removeAllViews();
+        mainArea.addView(webView, new LinearLayout.LayoutParams(-1, -1));
         webView.setVisibility(View.VISIBLE);
         webView.loadUrl(ESP_URL);
     }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == FILE_CHOOSER_REQUEST) {
-            if (filePathCallback != null) {
-                Uri[] results = null;
-                if (resultCode == RESULT_OK && data != null) {
-                    if (data.getClipData() != null) {
-                        int count = data.getClipData().getItemCount();
-                        results = new Uri[count];
-                        for (int i = 0; i < count; i++) {
-                            results[i] = data.getClipData().getItemAt(i).getUri();
-                        }
-                    } else if (data.getData() != null) {
-                        results = new Uri[]{data.getData()};
-                    }
-                }
-                filePathCallback.onReceiveValue(results);
-                filePathCallback = null;
+        if (requestCode == FILE_CHOOSER_REQUEST && filePathCallback != null) {
+            Uri[] results = null;
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    int count = data.getClipData().getItemCount();
+                    results = new Uri[count];
+                    for (int i = 0; i < count; i++) results[i] = data.getClipData().getItemAt(i).getUri();
+                } else if (data.getData() != null) results = new Uri[]{data.getData()};
             }
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
         }
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if ((requestCode == 44 || requestCode == 45) && results.length > 0 &&
-                results[0] == PackageManager.PERMISSION_GRANTED) {
-            connectToEsp();
-        } else if (requestCode == 44 || requestCode == 45) {
-            status.setText("Permission is needed to request ESP32 Wi-Fi. You can also connect manually in Wi-Fi settings.");
+                results[0] == PackageManager.PERMISSION_GRANTED) connectToEsp();
+        else if (requestCode == 44 || requestCode == 45) {
+            status.setText("Permission is needed to request ESP32 Wi-Fi. You can connect manually in Wi-Fi settings.");
         }
     }
 
     @Override public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) webView.goBack();
-        else super.onBackPressed();
+        if (controllerOpen) {
+            if (webView.canGoBack()) webView.goBack();
+            else showHome();
+        } else super.onBackPressed();
     }
 
     @Override protected void onDestroy() {
