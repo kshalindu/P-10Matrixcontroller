@@ -32,8 +32,13 @@ import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class MainActivity extends Activity {
     private static final String ESP_SSID = "ESP32";
@@ -52,6 +57,8 @@ public class MainActivity extends Activity {
     private ProgressBar progress;
     private boolean espConnected = false;
     private boolean controllerOpen = false;
+    private boolean awaitingWifiSettings = false;
+    private ScrollView homeScroll;
 
     private final int BG = Color.rgb(5, 5, 16);
     private final int PANEL = Color.rgb(13, 10, 29);
@@ -176,6 +183,10 @@ public class MainActivity extends Activity {
         startLp.topMargin = dp(24);
         homeScreen.addView(startButton, startLp);
 
+        homeScroll = new ScrollView(this);
+        homeScroll.setFillViewport(true);
+        homeScroll.addView(homeScreen, new ScrollView.LayoutParams(-1, -2));
+
         webView = new WebView(this);
         webView.setVisibility(View.GONE);
         WebSettings ws = webView.getSettings();
@@ -210,10 +221,7 @@ public class MainActivity extends Activity {
             @Override public void onReceivedError(WebView view, WebResourceRequest request,
                     android.webkit.WebResourceError error) {
                 if (request.isForMainFrame()) runOnUiThread(() -> {
-                    controllerOpen = false;
-                    webView.setVisibility(View.GONE);
-                    homeScreen.setVisibility(View.VISIBLE);
-                    startButton.setVisibility(espConnected ? View.VISIBLE : View.GONE);
+                    showHome();
                     status.setText("Couldn't load the ESP32 page. Check the connection and tap Start again.");
                 });
             }
@@ -248,7 +256,7 @@ public class MainActivity extends Activity {
     private void showHome() {
         controllerOpen = false;
         mainArea.removeAllViews();
-        mainArea.addView(homeScreen, new LinearLayout.LayoutParams(-1, -1));
+        mainArea.addView(homeScroll, new LinearLayout.LayoutParams(-1, -1));
         homeScreen.setVisibility(View.VISIBLE);
         if (webView.getParent() != null) ((LinearLayout) webView.getParent()).removeView(webView);
         homeScreen.setVisibility(View.VISIBLE);
@@ -296,6 +304,7 @@ public class MainActivity extends Activity {
     private void connectToEsp() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             status.setText("Select the ESP32 network in Wi-Fi settings, then return here.");
+            awaitingWifiSettings = true;
             startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
             return;
         }
@@ -306,7 +315,8 @@ public class MainActivity extends Activity {
         }
         if (Build.VERSION.SDK_INT <= 32 &&
                 checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 45);
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, 45);
             return;
         }
         try {
@@ -355,6 +365,71 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (awaitingWifiSettings && !espConnected) checkManualConnection();
+    }
+
+    private void checkManualConnection() {
+        status.setText("Checking for the ESP32…");
+        progress.setVisibility(View.VISIBLE);
+        new Thread(() -> {
+            Network found = null;
+            for (Network network : connectivityManager.getAllNetworks()) {
+                NetworkCapabilities caps = connectivityManager.getNetworkCapabilities(network);
+                if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                HttpURLConnection connection = null;
+                try {
+                    connection = (HttpURLConnection) network.openConnection(new URL(ESP_URL));
+                    connection.setConnectTimeout(3000);
+                    connection.setReadTimeout(3000);
+                    connection.getResponseCode();
+                    found = network;
+                    break;
+                } catch (IOException ignored) {
+                } finally {
+                    if (connection != null) connection.disconnect();
+                }
+            }
+            final Network wifi = found;
+            runOnUiThread(() -> {
+                if (isDestroyed() || espConnected) return;
+                progress.setVisibility(View.GONE);
+                if (wifi == null) {
+                    showHome();
+                    status.setText("ESP32 not found. Connect to it in Wi-Fi settings, then return here.");
+                    return;
+                }
+                awaitingWifiSettings = false;
+                connectivityManager.bindProcessToNetwork(wifi);
+                espConnected = true;
+                watchManualConnection(wifi);
+                showHome();
+            });
+        }).start();
+    }
+
+    private void watchManualConnection(Network wifi) {
+        if (networkCallback != null) {
+            try { connectivityManager.unregisterNetworkCallback(networkCallback); } catch (Exception ignored) {}
+        }
+        networkCallback = new ConnectivityManager.NetworkCallback() {
+            @Override public void onLost(Network network) {
+                if (!network.equals(wifi)) return;
+                connectivityManager.bindProcessToNetwork(null);
+                runOnUiThread(() -> {
+                    espConnected = false;
+                    showHome();
+                    status.setText("ESP32 connection lost. Reconnect to continue.");
+                });
+            }
+        };
+        connectivityManager.registerNetworkCallback(new NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build(), networkCallback);
+    }
+
     private void loadController() {
         if (!espConnected) {
             showHome();
@@ -389,6 +464,7 @@ public class MainActivity extends Activity {
         if ((requestCode == 44 || requestCode == 45) && results.length > 0 &&
                 results[0] == PackageManager.PERMISSION_GRANTED) connectToEsp();
         else if (requestCode == 44 || requestCode == 45) {
+            awaitingWifiSettings = true;
             status.setText("Permission is needed to request ESP32 Wi-Fi. You can connect manually in Wi-Fi settings.");
         }
     }
